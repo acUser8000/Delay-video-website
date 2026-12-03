@@ -13,6 +13,8 @@ video{position:absolute;width:1px;height:1px;opacity:0}
 nav{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
 button,select{font:inherit;padding:10px 16px;border-radius:8px;border:0;background:#ffd23f;color:#000}
 p{margin:0;width:100%;text-align:center}
+body.full nav{display:none}
+body.full canvas{cursor:pointer}
 </style>
 </head>
 <body>
@@ -25,6 +27,7 @@ p{margin:0;width:100%;text-align:center}
   <button data-s="30">Save last 30 s</button>
   <button data-s="60">Save last 60 s</button>
   <button id="g" hidden>Save video</button>
+  <button id="full">Full screen</button>
   <p id="m" role="status"></p>
   <p id="s">Press Start and allow camera access.</p>
 </nav>
@@ -120,6 +123,17 @@ $('g').onclick=async()=>{
   if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file]}).catch(()=>{});return}
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();
 };
+
+// Hide the controls everywhere, and use true full screen where the browser allows it
+function setFull(on){
+  document.body.classList.toggle('full',on);
+  const el=document.documentElement;
+  if(on)(el.requestFullscreen||el.webkitRequestFullscreen)?.call(el)?.catch?.(()=>{});
+  else if(document.fullscreenElement||document.webkitFullscreenElement)(document.exitFullscreen||document.webkitExitFullscreen).call(document)?.catch?.(()=>{});
+}
+$('full').onclick=()=>setFull(true);
+c.onclick=()=>setFull(false);
+for(const n of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(n,()=>{if(!document.fullscreenElement&&!document.webkitFullscreenElement)document.body.classList.remove('full')});
 </script>
 </body>
 </html>
