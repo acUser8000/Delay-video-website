@@ -22,24 +22,29 @@ p{margin:0;width:100%;text-align:center}
   <label>Delay <select id="d"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">60 s</option></select></label>
   <label>Camera <select id="f"><option value="user">Front</option><option value="environment">Back</option></select></label>
   <button id="b">Start</button>
+  <button data-s="30">Save last 30 s</button>
+  <button data-s="60">Save last 60 s</button>
+  <button id="g" hidden>Save video</button>
+  <p id="m" role="status"></p>
   <p id="s">Press Start and allow camera access.</p>
 </nav>
 <script>
 const $=id=>document.getElementById(id);
 const v=$('v'),c=$('c'),s=$('s'),b=$('b'),x=c.getContext('2d');
 const small=document.createElement('canvas'),sx=small.getContext('2d');
-let run=0,stream,frames=[],lock;
+let run=0,stream,frames=[],lock,shown=0,busy=false,file;
 
 function stop(msg){
   run++;
   stream?.getTracks().forEach(t=>t.stop());
-  stream=null;frames=[];
+  stream=null;
   lock?.release().catch(()=>{});
   b.textContent='Start';s.textContent=msg;
 }
 
 async function start(){
   const id=++run;
+  frames=[];shown=0;
   b.textContent='Stop';s.textContent='Starting camera…';
   try{
     const m=await navigator.mediaDevices.getUserMedia({video:{facingMode:$('f').value,width:{ideal:640}},audio:false});
@@ -60,14 +65,16 @@ async function capture(id){
     const blob=await new Promise(r=>small.toBlob(r,'image/jpeg',0.7));
     if(id!==run)return;
     if(blob)frames.push({t,blob});
+    while(frames.length&&t-frames[0].t>61000)frames.shift();
     let due;
-    while(frames.length&&t-frames[0].t>=delay)due=frames.shift();
-    if(due){
+    for(let i=frames.length-1;i>=0;i--)if(t-frames[i].t>=delay){due=frames[i];break}
+    if(due&&due.t!==shown){
+      shown=due.t;
       const img=new Image(),url=URL.createObjectURL(due.blob);
       img.src=url;
       try{await img.decode();if(id===run){c.width=img.width;c.height=img.height;x.drawImage(img,0,0);s.textContent='Showing '+delay/1000+' s ago'}}catch(e){}
       URL.revokeObjectURL(url);
-    }else if(frames.length){
+    }else if(!due&&frames.length){
       s.textContent='Filling delay: '+Math.ceil((delay-(t-frames[0].t))/1000)+' s';
     }
   }
@@ -77,6 +84,42 @@ async function capture(id){
 b.onclick=()=>{if(b.textContent==='Start'){x.clearRect(0,0,c.width,c.height);start()}else stop('Stopped.')};
 $('f').onchange=()=>{if(b.textContent==='Stop'){stop('');start()}};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&b.textContent==='Stop')stop('Paused. Press Start to resume.')});
+
+// Turn saved frames into a video file. This runs in real time.
+async function makeClip(secs){
+  if(busy)return;
+  const m=$('m');
+  if(!frames.length){m.textContent='Nothing to save yet. Press Start first.';return}
+  const end=frames[frames.length-1].t,clip=frames.filter(f=>end-f.t<=secs*1000);
+  const type=['video/mp4','video/webm'].find(k=>window.MediaRecorder&&MediaRecorder.isTypeSupported(k));
+  const out=document.createElement('canvas'),ox=out.getContext('2d');
+  if(!type||!out.captureStream){m.textContent='This browser cannot save video.';return}
+  busy=true;$('g').hidden=true;
+  try{
+    let rec,parts=[],begin;
+    for(const f of clip){
+      const img=await createImageBitmap(f.blob);
+      if(!rec){
+        out.width=img.width;out.height=img.height;ox.drawImage(img,0,0);
+        rec=new MediaRecorder(out.captureStream(15),{mimeType:type});
+        rec.ondataavailable=e=>parts.push(e.data);
+        rec.start();begin=performance.now();
+      }
+      await new Promise(k=>setTimeout(k,Math.max(0,f.t-clip[0].t-(performance.now()-begin))));
+      ox.drawImage(img,0,0,out.width,out.height);img.close();
+      m.textContent='Preparing clip: '+Math.ceil((end-f.t)/1000)+' s left';
+    }
+    await new Promise(k=>{rec.onstop=k;rec.stop()});
+    file=new File(parts,'replay.'+(type.includes('mp4')?'mp4':'webm'),{type});
+    $('g').hidden=false;m.textContent='Clip ready. Tap Save video.';
+  }catch(e){m.textContent='Could not make the clip. Try again.'}
+  busy=false;
+}
+document.querySelectorAll('[data-s]').forEach(n=>n.onclick=()=>makeClip(+n.dataset.s));
+$('g').onclick=async()=>{
+  if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file]}).catch(()=>{});return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();
+};
 </script>
 </body>
 </html>
