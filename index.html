@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Replay Mirror</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#fff;font:17px system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+canvas{flex:1;min-height:0;width:100%;object-fit:contain}
+video{position:absolute;width:1px;height:1px;opacity:0}
+nav{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+button,select{font:inherit;padding:10px 16px;border-radius:8px;border:0;background:#ffd23f;color:#000}
+p{margin:0;width:100%;text-align:center}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted></video>
+<canvas id="c"></canvas>
+<nav>
+  <label>Delay <select id="d"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">60 s</option></select></label>
+  <label>Camera <select id="f"><option value="user">Front</option><option value="environment">Back</option></select></label>
+  <button id="b">Start</button>
+  <p id="s">Press Start and allow camera access.</p>
+</nav>
+<script>
+const $=id=>document.getElementById(id);
+const v=$('v'),c=$('c'),s=$('s'),b=$('b'),x=c.getContext('2d');
+const small=document.createElement('canvas'),sx=small.getContext('2d');
+let run=0,stream,frames=[],lock;
+
+function stop(msg){
+  run++;
+  stream?.getTracks().forEach(t=>t.stop());
+  stream=null;frames=[];
+  lock?.release().catch(()=>{});
+  b.textContent='Start';s.textContent=msg;
+}
+
+async function start(){
+  const id=++run;
+  b.textContent='Stop';s.textContent='Starting camera…';
+  try{
+    const m=await navigator.mediaDevices.getUserMedia({video:{facingMode:$('f').value,width:{ideal:640}},audio:false});
+    if(id!==run){m.getTracks().forEach(t=>t.stop());return}
+    stream=m;v.srcObject=m;await v.play();
+  }catch(e){if(id===run)stop('Camera unavailable. Check permission and use an https link.');return}
+  navigator.wakeLock?.request('screen').then(l=>{if(id===run)lock=l;else l.release()}).catch(()=>{});
+  capture(id);
+}
+
+// Save about 15 compressed frames a second, show the one that is old enough
+async function capture(id){
+  if(id!==run)return;
+  const t=performance.now(),delay=$('d').value*1000;
+  if(v.videoWidth){
+    small.width=v.videoWidth;small.height=v.videoHeight;
+    sx.drawImage(v,0,0);
+    const blob=await new Promise(r=>small.toBlob(r,'image/jpeg',0.7));
+    if(id!==run)return;
+    if(blob)frames.push({t,blob});
+    let due;
+    while(frames.length&&t-frames[0].t>=delay)due=frames.shift();
+    if(due){
+      const img=new Image(),url=URL.createObjectURL(due.blob);
+      img.src=url;
+      try{await img.decode();if(id===run){c.width=img.width;c.height=img.height;x.drawImage(img,0,0);s.textContent='Showing '+delay/1000+' s ago'}}catch(e){}
+      URL.revokeObjectURL(url);
+    }else if(frames.length){
+      s.textContent='Filling delay: '+Math.ceil((delay-(t-frames[0].t))/1000)+' s';
+    }
+  }
+  setTimeout(()=>capture(id),Math.max(0,66-(performance.now()-t)));
+}
+
+b.onclick=()=>{if(b.textContent==='Start'){x.clearRect(0,0,c.width,c.height);start()}else stop('Stopped.')};
+$('f').onchange=()=>{if(b.textContent==='Stop'){stop('');start()}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&b.textContent==='Stop')stop('Paused. Press Start to resume.')});
+</script>
+</body>
+</html>
