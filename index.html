@@ -50,7 +50,7 @@ async function start(){
   frames=[];shown=0;
   b.textContent='Stop';s.textContent='Starting camera…';
   try{
-    const m=await navigator.mediaDevices.getUserMedia({video:{facingMode:$('f').value,width:{ideal:640}},audio:false});
+    const m=await navigator.mediaDevices.getUserMedia({video:{facingMode:$('f').value,width:{ideal:640},frameRate:{ideal:30}},audio:false});
     if(id!==run){m.getTracks().forEach(t=>t.stop());return}
     stream=m;v.srcObject=m;await v.play();
   }catch(e){if(id===run)stop('Camera unavailable. Check permission and use an https link.');return}
@@ -58,7 +58,7 @@ async function start(){
   capture(id);
 }
 
-// Save about 15 compressed frames a second, show the one that is old enough
+// Save up to 30 compressed frames a second, show the one that is old enough
 async function capture(id){
   if(id!==run)return;
   const t=performance.now(),delay=$('d').value*1000;
@@ -81,7 +81,7 @@ async function capture(id){
       s.textContent='Filling delay: '+Math.ceil((delay-(t-frames[0].t))/1000)+' s';
     }
   }
-  setTimeout(()=>capture(id),Math.max(0,66-(performance.now()-t)));
+  setTimeout(()=>capture(id),Math.max(0,1000/30-(performance.now()-t)));
 }
 
 b.onclick=()=>{if(b.textContent==='Start'){x.clearRect(0,0,c.width,c.height);start()}else stop('Stopped.')};
@@ -104,7 +104,7 @@ async function makeClip(secs){
       const img=await createImageBitmap(f.blob);
       if(!rec){
         out.width=img.width;out.height=img.height;ox.drawImage(img,0,0);
-        rec=new MediaRecorder(out.captureStream(15),{mimeType:type});
+        rec=new MediaRecorder(out.captureStream(30),{mimeType:type});
         rec.ondataavailable=e=>parts.push(e.data);
         rec.start();begin=performance.now();
       }
